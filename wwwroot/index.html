@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Student Manager</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 960px; margin: 24px auto; padding: 0 16px; }
+        h1 { margin-bottom: 0; }
+        form { display: grid; gap: 12px; margin-top: 24px; padding: 16px; border: 1px solid #ddd; border-radius: 8px; background: #fafafa; }
+        label { display: grid; gap: 4px; font-size: 0.95rem; }
+        input[type="text"] { width: 100%; padding: 8px 10px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 4px; }
+        .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        .form-actions { display: flex; gap: 12px; align-items: center; }
+        button { padding: 10px 16px; border: none; border-radius: 4px; cursor: pointer; }
+        button.primary { background: #1976d2; color: white; }
+        button.danger { background: #d32f2f; color: white; }
+        button.secondary { background: #757575; color: white; }
+        table { width: 100%; border-collapse: collapse; margin-top: 24px; }
+        th, td { padding: 10px 12px; border: 1px solid #ccc; text-align: left; }
+        th { background: #f5f5f5; }
+        .actions { display: flex; gap: 8px; white-space: nowrap; }
+        .status { margin-top: 12px; font-size: 0.95rem; }
+        .status.error { color: #b00020; }
+        .status.success { color: #006600; }
+        @media (max-width: 640px) {
+            .form-row { grid-template-columns: 1fr; }
+            .actions { flex-direction: column; align-items: stretch; }
+        }
+    </style>
+</head>
+<body>
+    <div id="status" class="status"></div>
+
+    <form id="student-form">
+        <input type="hidden" id="student-id" value="" />
+        <div class="form-row">
+            <label>First Name <input type="text" id="first-name" name="FirstName" required /></label>
+            <label>Last Name <input type="text" id="last-name" name="LastName" required /></label>
+        </div>
+        <div class="form-row">
+            <label>Mobile <input type="text" id="mobile" name="Mobile" required /></label>
+            <label>Address <input type="text" id="address" name="Address" required /></label>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="primary" id="save-button">Save</button>
+            <button type="button" class="secondary" id="cancel-button">Cancel</button>
+        </div>
+    </form>
+
+    <table>
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>First Name</th>
+                <th>Last Name</th>
+                <th>Mobile</th>
+                <th>Address</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody id="students-body"></tbody>
+    </table>
+
+    <script>
+        const apiRoot = '/api/students';
+        const statusEl = document.getElementById('status');
+        const form = document.getElementById('student-form');
+        const cancelButton = document.getElementById('cancel-button');
+        const idInput = document.getElementById('student-id');
+        const firstNameInput = document.getElementById('first-name');
+        const lastNameInput = document.getElementById('last-name');
+        const mobileInput = document.getElementById('mobile');
+        const addressInput = document.getElementById('address');
+        const bodyEl = document.getElementById('students-body');
+
+        function showStatus(message, type = 'success') {
+            statusEl.textContent = message;
+            statusEl.className = `status ${type}`;
+        }
+
+        function clearStatus() {
+            statusEl.textContent = '';
+            statusEl.className = 'status';
+        }
+
+        function resetForm() {
+            idInput.value = '';
+            firstNameInput.value = '';
+            lastNameInput.value = '';
+            mobileInput.value = '';
+            addressInput.value = '';
+            document.getElementById('save-button').textContent = 'Save';
+        }
+
+        function populateForm(student) {
+            idInput.value = student.id;
+            firstNameInput.value = student.firstName || '';
+            lastNameInput.value = student.lastName || '';
+            mobileInput.value = student.mobile || '';
+            addressInput.value = student.address || '';
+            document.getElementById('save-button').textContent = 'Update';
+        }
+
+        async function fetchStudents() {
+            clearStatus();
+            try {
+                const response = await fetch(apiRoot);
+                if (!response.ok) throw new Error('Unable to load students');
+                const students = await response.json();
+                renderStudents(students);
+            } catch (error) {
+                showStatus(error.message, 'error');
+            }
+        }
+
+        function renderStudents(students) {
+            bodyEl.innerHTML = '';
+            students.forEach(student => {
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td>${student.id}</td>
+                    <td>${escapeHtml(student.firstName)}</td>
+                    <td>${escapeHtml(student.lastName)}</td>
+                    <td>${escapeHtml(student.mobile)}</td>
+                    <td>${escapeHtml(student.address)}</td>
+                    <td class="actions">
+                        <button type="button" class="primary edit">Edit</button>
+                        <button type="button" class="danger delete">Delete</button>
+                    </td>
+                `;
+
+                row.querySelector('.edit').addEventListener('click', () => populateForm(student));
+                row.querySelector('.delete').addEventListener('click', () => deleteStudent(student.id));
+                bodyEl.appendChild(row);
+            });
+        }
+
+        function escapeHtml(value) {
+            return String(value || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        async function saveStudent(data, method, url) {
+            const response = await fetch(url, {
+                method,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(data)
+            });
+
+            if (!response.ok) {
+                const text = await response.text();
+                throw new Error(text || 'Unable to save student');
+            }
+        }
+
+        async function handleSubmit(event) {
+            event.preventDefault();
+            clearStatus();
+
+            const student = {
+                firstName: firstNameInput.value.trim(),
+                lastName: lastNameInput.value.trim(),
+                mobile: mobileInput.value.trim(),
+                address: addressInput.value.trim()
+            };
+
+            const studentId = idInput.value;
+            const url = studentId ? `${apiRoot}/${studentId}` : apiRoot;
+            const method = studentId ? 'PUT' : 'POST';
+
+            try {
+                await saveStudent(student, method, url);
+                showStatus(studentId ? 'Student updated successfully.' : 'Student added successfully.', 'success');
+                resetForm();
+                fetchStudents();
+            } catch (error) {
+                showStatus(error.message, 'error');
+            }
+        }
+
+        async function deleteStudent(id) {
+            if (!confirm('Delete this student?')) return;
+            clearStatus();
+            try {
+                const response = await fetch(`${apiRoot}/${id}`, { method: 'DELETE' });
+                if (!response.ok) throw new Error('Unable to delete student');
+                showStatus('Student deleted successfully.', 'success');
+                if (idInput.value === String(id)) resetForm();
+                fetchStudents();
+            } catch (error) {
+                showStatus(error.message, 'error');
+            }
+        }
+
+        cancelButton.addEventListener('click', event => {
+            event.preventDefault();
+            resetForm();
+            clearStatus();
+        });
+
+        form.addEventListener('submit', handleSubmit);
+
+        fetchStudents();
+    </script>
+</body>
+</html>
